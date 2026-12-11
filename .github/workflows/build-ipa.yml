@@ -1,0 +1,40 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app || true
+          xcodebuild -version
+
+      - name: Archive (no signing)
+        run: |
+          xcodebuild -project MusicDLApp.xcodeproj \
+            -scheme MusicDLApp \
+            -configuration Release \
+            -archivePath build/MusicDLApp.xcarchive \
+            archive CODE_SIGNING_ALLOWED=NO
+
+      - name: Ad-hoc sign and package IPA
+        run: |
+          APP_PATH="build/MusicDLApp.xcarchive/Products/Applications/MusicDLApp.app"
+          codesign --force --deep --sign - "$APP_PATH"
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r MusicDLApp.ipa Payload
+          ls -lh MusicDLApp.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicDLApp-ipa
+          path: MusicDLApp.ipa
