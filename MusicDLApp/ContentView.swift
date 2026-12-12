@@ -293,10 +293,10 @@ struct SongRow: View {
 
             Spacer()
 
-            Button(action: { history.toggleFavorite(song: song) }) {
-                Image(systemName: history.isFavorite(song: song) ? "heart.fill" : "heart")
-                    .foregroundColor(history.isFavorite(song: song) ? Theme.pink : Theme.textSub)
-                    .font(.system(size: 20))
+            Button(action: { history.togglePlaylist(song: song) }) {
+                Image(systemName: history.isInPlaylist(song: song) ? "checkmark.circle.fill" : "plus.circle")
+                    .foregroundColor(history.isInPlaylist(song: song) ? Theme.accent : Theme.textSub)
+                    .font(.system(size: 22))
             }
             .buttonStyle(PlainButtonStyle())
 
@@ -556,14 +556,14 @@ struct NowPlayingView: View {
             .buttonStyle(PlainButtonStyle())
 
             if let song = player.currentItem?.song {
-                Button(action: { history.toggleFavorite(song: song) }) {
+                Button(action: { history.togglePlaylist(song: song) }) {
                     VStack(spacing: 4) {
-                        Image(systemName: history.isFavorite(song: song) ? "heart.fill" : "heart")
+                        Image(systemName: history.isInPlaylist(song: song) ? "checkmark.circle.fill" : "plus.circle")
                             .font(.system(size: 20))
-                        Text(history.isFavorite(song: song) ? "已收藏" : "收藏")
+                        Text(history.isInPlaylist(song: song) ? "已在歌单" : "加入歌单")
                             .font(.caption2)
                     }
-                    .foregroundColor(history.isFavorite(song: song) ? Theme.pink : Theme.textSub)
+                    .foregroundColor(history.isInPlaylist(song: song) ? Theme.accent : Theme.textSub)
                 }
                 .buttonStyle(PlainButtonStyle())
             }
@@ -584,15 +584,15 @@ struct PlaylistView: View {
             ZStack {
                 AppBackground()
                 VStack(spacing: 0) {
-                    if downloads.downloadedFiles.isEmpty && history.favorites.isEmpty {
+                    if downloads.downloadedFiles.isEmpty && history.playlist.isEmpty {
                         emptyState
                     } else {
                         playlistControls
                         List {
-                            if !history.favorites.isEmpty {
-                                Section(header: sectionHeader("我的收藏")) {
-                                    ForEach(history.favorites) { fav in
-                                        FavoriteRow(fav: fav)
+                            if !history.playlist.isEmpty {
+                                Section(header: sectionHeader("歌单")) {
+                                    ForEach(history.playlist) { saved in
+                                        SavedSongRow(song: saved)
                                     }
                                 }
                             }
@@ -637,7 +637,7 @@ struct PlaylistView: View {
 
     private var playlistControls: some View {
         VStack(spacing: 12) {
-            Button(action: { player.playShuffledFiles(downloads.downloadedFiles) }) {
+            Button(action: { player.playShuffledPlaylist(files: downloads.downloadedFiles, savedSongs: history.playlist) }) {
                 HStack {
                     Image(systemName: "shuffle")
                     Text("随机播放")
@@ -650,8 +650,8 @@ struct PlaylistView: View {
                 .cornerRadius(999)
             }
             .buttonStyle(PlainButtonStyle())
-            .disabled(downloads.downloadedFiles.isEmpty)
-            .opacity(downloads.downloadedFiles.isEmpty ? 0.5 : 1)
+            .disabled(downloads.downloadedFiles.isEmpty && history.playlist.isEmpty)
+            .opacity(downloads.downloadedFiles.isEmpty && history.playlist.isEmpty ? 0.5 : 1)
 
             HStack(spacing: 8) {
                 ForEach(PlayMode.allCases, id: \.self) { mode in
@@ -732,13 +732,13 @@ struct PlaylistRow: View {
     }
 }
 
-struct FavoriteRow: View {
+struct SavedSongRow: View {
 
-    let fav: FavoriteSong
+    let song: SavedSong
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: fav.coverURLString.flatMap(URL.init(string:))) { image in
+            AsyncImage(url: song.coverURLString.flatMap(URL.init(string:))) { image in
                 image.resizable()
             } placeholder: {
                 Color.gray.opacity(0.3)
@@ -747,10 +747,10 @@ struct FavoriteRow: View {
             .cornerRadius(10)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(fav.title)
+                Text(song.title)
                     .lineLimit(1)
                     .foregroundColor(Theme.textMain)
-                Text(fav.artist)
+                Text(song.artist)
                     .font(.caption)
                     .foregroundColor(Theme.textSub)
                     .lineLimit(1)
@@ -758,15 +758,16 @@ struct FavoriteRow: View {
 
             Spacer()
 
-            Image(systemName: "heart.fill")
-                .foregroundColor(Theme.pink)
+            Image(systemName: "play.circle")
+                .foregroundColor(Theme.textSub)
+                .font(.system(size: 22))
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 12)
         .glassPanel()
         .contentShape(Rectangle())
         .onTapGesture {
-            PlayerManager.shared.play(song: fav.toSong())
+            PlayerManager.shared.play(song: song.toSong())
         }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
