@@ -25,6 +25,23 @@ final class DownloadManager: NSObject, ObservableObject {
         let fileName: String
         let url: URL
         let size: Int64
+
+        /// File names are saved as "title - artist.ext".
+        var title: String {
+            let base = (fileName as NSString).deletingPathExtension
+            if let range = base.range(of: " - ", options: .backwards) {
+                return String(base[..<range.lowerBound])
+            }
+            return base
+        }
+
+        var artist: String {
+            let base = (fileName as NSString).deletingPathExtension
+            if let range = base.range(of: " - ", options: .backwards) {
+                return String(base[range.upperBound...])
+            }
+            return "本地音乐"
+        }
     }
 
     @Published private(set) var downloads: [DownloadItem] = []
@@ -198,51 +215,79 @@ final class PlayerManager: ObservableObject {
 
     static let shared = PlayerManager()
 
-    @Published private(set) var currentTitle: String?
+    @Published private(set) var queue: [QueueItem] = []
+    @Published private(set) var currentIndex: Int? = nil
+    @Published private(set) var playMode: PlayMode = .sequence
     @Published private(set) var isPlaying = false
+    @Published private(set) var currentTime: Double = 0
+    @Published private(set) var duration: Double = 0
+
+    var currentItem: QueueItem? {
+        guard let index = currentIndex, queue.indices.contains(index) else { return nil }
+        return queue[index]
+    }
+
+    var currentTitle: String? { currentItem?.title }
 
     private var player: AVPlayer?
-    private var currentURL: URL?
+    private var timeObserver: Any?
 
     private init() {}
+
+    // MARK: - Starting playback
 
     func play(song: Song) {
         if song.audioURL == nil, song.source == .kuwo {
             APIService.shared.fetchKuwoDetail(song: song) { [weak self] resolved in
                 guard let url = resolved.audioURL else { return }
                 DispatchQueue.main.async {
-                    self?.play(url: url, title: "\(resolved.title) - \(resolved.artist)")
+                    self?.playQueue([QueueItem.from(song: resolved, audioURL: url)], startingAt: 0)
                 }
             }
             return
         }
         guard let url = song.audioURL else { return }
-        play(url: url, title: "\(song.title) - \(song.artist)")
+        playQueue([QueueItem.from(song: song, audioURL: url)], startingAt: 0)
     }
 
-    func play(url: URL, title: String) {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
-            // Playback can still work without the session change.
+    func playLocalFiles(_ files: [DownloadedFile], startingAt file: DownloadedFile) {
+        let items = files.map { QueueItem.from(file: $0) }
+        guard let index = items.firstIndex(where: { $0.audioURL == file.url }) else { return }
+        playQueue(items, startingAt: index)
+    }
+
+    func playShuffledFiles(_ files: [DownloadedFile]) {
+        guard !files.isEmpty else { return }
+        playMode = .shuffle
+        playQueue(files.map { QueueItem.from(file: $0) }.shuffled(), startingAt: 0)
+    }
+
+    func playQueue(_ items: [QueueItem], startingAt index: Int) {
+        guard items.indices.contains(index) else { return }
+        queue = items
+        startItem(at: index)
+    }
+
+    // MARK: - Controls
+
+    func next() {
+        guard let index = currentIndex, !queue.isEmpty else { return }
+        if playMode == .shuffle {
+            startItem(at: randomIndex(excluding: index))
+        } else if index + 1 < queue.count {
+            startItem(at: index + 1)
         }
-        if currentURL == url {
-            toggle()
-            return
+    }
+
+    func previous() {
+        guard let index = currentIndex, !queue.isEmpty else { return }
+        if playMode == .shuffle {
+            startItem(at: randomIndex(excluding: index))
+        } else if index > 0 {
+            startItem(at: index - 1)
+        } else {
+            seek(to: 0)
         }
-        currentURL = url
-        currentTitle = title
-        player = AVPlayer(url: url)
-        player?.play()
-        isPlaying = true
-        NotificationCenter.default.removeObserver(self)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(itemDidFinish),
-            name: .AVPlayerItemDidPlayToEndTime,
-            object: player?.currentItem
-        )
     }
 
     func toggle() {
@@ -257,14 +302,97 @@ final class PlayerManager: ObservableObject {
     }
 
     func stop() {
+        if let token = timeObserver {
+            player?.removeTimeObserver(token)
+            timeObserver = nil
+        }
         player?.pause()
         player = nil
-        currentURL = nil
-        currentTitle = nil
+        currentIndex = nil
+        currentTime = 0
+        duration = 0
         isPlaying = false
     }
 
+    func cycleMode() {
+        playMode = playMode.next()
+    }
+
+    func setMode(_ mode: PlayMode) {
+        playMode = mode
+    }
+
+    func seek(to seconds: Double) {
+        guard let player = player else { return }
+        player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
+        currentTime = seconds
+    }
+
+    // MARK: - Internals
+
+    private func randomIndex(excluding index: Int) -> Int {
+        guard queue.count > 1 else { return index }
+        var next = Int.random(in: 0..<queue.count)
+        while next == index {
+            next = Int.random(in: 0..<queue.count)
+        }
+        return next
+    }
+
+    private func startItem(at index: Int) {
+        guard queue.indices.contains(index) else { return }
+        let item = queue[index]
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            // Playback can still work without the session change.
+        }
+        if let token = timeObserver {
+            player?.removeTimeObserver(token)
+            timeObserver = nil
+        }
+        currentIndex = index
+        currentTime = 0
+        duration = 0
+        player = AVPlayer(url: item.audioURL)
+        timeObserver = player?.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] time in
+            guard let self = self else { return }
+            self.currentTime = time.seconds
+            if let total = self.player?.currentItem?.duration.seconds, total.isFinite {
+                self.duration = total
+            }
+        }
+        NotificationCenter.default.removeObserver(self)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(itemDidFinish),
+            name: .AVPlayerItemDidPlayToEndTime,
+            object: player?.currentItem
+        )
+        PlaybackHistory.shared.recordPlay(title: item.title, artist: item.artist)
+        player?.play()
+        isPlaying = true
+    }
+
     @objc private func itemDidFinish() {
-        isPlaying = false
+        guard let index = currentIndex else { return }
+        switch playMode {
+        case .repeatOne:
+            seek(to: 0)
+            player?.play()
+            isPlaying = true
+        case .shuffle:
+            startItem(at: randomIndex(excluding: index))
+        case .sequence:
+            if index + 1 < queue.count {
+                startItem(at: index + 1)
+            } else {
+                isPlaying = false
+            }
+        }
     }
 }
