@@ -67,6 +67,7 @@ struct QueueItem: Identifiable, Equatable {
     let coverURL: URL?
     let audioURL: URL
     let sourceLabel: String
+    let lyric: String?
     /// The original streamed song, when this item came from search or recommendations.
     let song: Song?
 
@@ -83,6 +84,7 @@ struct QueueItem: Identifiable, Equatable {
             coverURL: song.coverURL,
             audioURL: audioURL,
             sourceLabel: song.source.rawValue,
+            lyric: song.lyric,
             song: song
         )
     }
@@ -96,6 +98,7 @@ struct QueueItem: Identifiable, Equatable {
             coverURL: nil,
             audioURL: file.url,
             sourceLabel: "本地",
+            lyric: nil,
             song: nil
         )
     }
