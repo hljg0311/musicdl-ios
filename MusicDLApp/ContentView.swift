@@ -69,9 +69,37 @@ private func formattedTime(_ seconds: Double) -> String {
     return String(format: "%d:%02d", total / 60, total % 60)
 }
 
+struct LyricLine: Identifiable {
+    let id = UUID()
+    let time: TimeInterval
+    let text: String
+}
+
+/// Parses LRC lyrics ("[mm:ss.xx]text" per line) into timed lines.
+func parseLyrics(_ raw: String?) -> [LyricLine] {
+    guard let raw = raw, !raw.isEmpty else { return [] }
+    var lines: [LyricLine] = []
+    for rawLine in raw.components(separatedBy: .newlines) {
+        let line = rawLine.trimmingCharacters(in: .whitespaces)
+        guard line.hasPrefix("["),
+              let close = line.firstIndex(of: "]") else { continue }
+        let tag = String(line[line.index(after: line.startIndex)..<close])
+        let text = String(line[line.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { continue }
+        let parts = tag.split(separator: ":")
+        guard parts.count == 2,
+              let minutes = Double(parts[0]),
+              let seconds = Double(parts[1]) else { continue }
+        lines.append(LyricLine(time: minutes * 60 + seconds, text: text))
+    }
+    return lines.sorted { $0.time < $1.time }
+}
+
 // MARK: - Root
 
 struct ContentView: View {
+
+    @StateObject private var player = PlayerManager.shared
 
     init() {
         UITableView.appearance().backgroundColor = .clear
@@ -95,6 +123,9 @@ struct ContentView: View {
         }
         .accentColor(Theme.accent)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $player.showDetail) {
+            NowPlayingView()
+        }
     }
 }
 
@@ -227,7 +258,7 @@ struct SearchView: View {
                 SongRow(
                     song: song,
                     downloadState: downloads.downloadState(for: song.id),
-                    onPlay: { viewModel.play(song) },
+                    onPlay: { viewModel.play(song); player.showDetail = true },
                     onDownload: { viewModel.download(song) }
                 )
             }
@@ -346,7 +377,6 @@ struct SongRow: View {
 struct MiniPlayerBar: View {
 
     @StateObject private var player = PlayerManager.shared
-    @State private var showNowPlaying = false
 
     var body: some View {
         if let item = player.currentItem {
@@ -392,10 +422,7 @@ struct MiniPlayerBar: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .contentShape(Rectangle())
-            .onTapGesture { showNowPlaying = true }
-            .sheet(isPresented: $showNowPlaying) {
-                NowPlayingView()
-            }
+            .onTapGesture { player.showDetail = true }
         }
     }
 }
@@ -404,36 +431,195 @@ struct NowPlayingView: View {
 
     @StateObject private var player = PlayerManager.shared
     @ObservedObject private var history = PlaybackHistory.shared
-    @Environment(\.dismiss) private var dismiss
+
+    @State private var showMoreByArtist = false
+    @State private var moreSongs: [Song] = []
+    @State private var moreLoading = false
+
+    private var lyricLines: [LyricLine] {
+        parseLyrics(player.currentItem?.lyric)
+    }
+
+    private var currentLyricIndex: Int {
+        let time = player.currentTime
+        var index = -1
+        for (i, line) in lyricLines.enumerated() where time >= line.time {
+            index = i
+        }
+        return index
+    }
+
+    private var dismissButton: some View {
+        HStack {
+            Spacer()
+            Button(action: { player.showDetail = false }) {
+                Image(systemName: "chevron.down")
+                    .foregroundColor(Theme.textSub)
+                    .font(.system(size: 20))
+            }
+            .buttonStyle(PlainButtonStyle())
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var artistRow: some View {
+        Button(action: toggleMoreByArtist) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle")
+                Text(player.currentItem?.artist ?? "")
+                Text(showMoreByArtist ? "收起" : "更多作品")
+                Image(systemName: showMoreByArtist ? "chevron.up" : "chevron.down")
+            }
+            .font(.subheadline)
+            .foregroundColor(Theme.accent)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.white.opacity(0.06))
+            .cornerRadius(999)
+            .overlay(RoundedRectangle(cornerRadius: 999).stroke(Theme.border, lineWidth: 1))
+        }
+        .buttonStyle(PlainButtonStyle())
+        .disabled((player.currentItem?.artist ?? "").isEmpty)
+    }
+
+    private func toggleMoreByArtist() {
+        guard let artist = player.currentItem?.artist, !artist.isEmpty else { return }
+        if showMoreByArtist {
+            showMoreByArtist = false
+            return
+        }
+        showMoreByArtist = true
+        moreLoading = true
+        APIService.shared.searchKuwo(keyword: artist, limit: 8) { songs in
+            DispatchQueue.main.async {
+                self.moreLoading = false
+                self.moreSongs = songs.filter { $0.id != self.player.currentItem?.id }
+            }
+        }
+    }
+
+    private var lyricsSection: some View {
+        VStack(spacing: 10) {
+            if lyricLines.isEmpty {
+                if let raw = player.currentItem?.lyric,
+                   !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(raw)
+                        .font(.subheadline)
+                        .foregroundColor(Theme.textSub)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(8)
+                } else {
+                    Text("暂无歌词")
+                        .foregroundColor(Theme.textSub)
+                        .padding(.vertical, 24)
+                }
+            } else {
+                ForEach(Array(lyricLines.enumerated()), id: \.element.id) { index, line in
+                    Text(line.text)
+                        .font(index == currentLyricIndex ? .headline : .subheadline)
+                        .foregroundColor(index == currentLyricIndex ? Theme.accent : Theme.textSub)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(4)
+                        .id(line.id)
+                        .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(.horizontal, 28)
+    }
+
+    private var moreByArtistSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(player.currentItem?.artist ?? "") 的更多作品")
+                .font(.headline)
+                .foregroundColor(Theme.textMain)
+            if moreLoading {
+                ProgressView()
+                    .padding(.vertical, 12)
+            } else if moreSongs.isEmpty {
+                Text("没有找到更多作品")
+                    .font(.caption)
+                    .foregroundColor(Theme.textSub)
+            } else {
+                ForEach(moreSongs) { song in
+                    Button(action: {
+                        PlayerManager.shared.play(song: song)
+                    }) {
+                        HStack(spacing: 10) {
+                            AsyncImage(url: song.coverURL) { image in
+                                image.resizable()
+                            } placeholder: {
+                                Color.gray.opacity(0.3)
+                            }
+                            .frame(width: 40, height: 40)
+                            .cornerRadius(8)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(song.title)
+                                    .lineLimit(1)
+                                    .foregroundColor(Theme.textMain)
+                                    .font(.subheadline)
+                                Text(song.artist)
+                                    .lineLimit(1)
+                                    .foregroundColor(Theme.textSub)
+                                    .font(.caption)
+                            }
+                            Spacer()
+                            Image(systemName: "play.circle")
+                                .foregroundColor(Theme.textSub)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private var bottomControls: some View {
+        VStack(spacing: 14) {
+            Divider().background(Theme.border)
+            progressSection
+            controls
+            modeAndFavorite
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 20)
+    }
 
     var body: some View {
         ZStack {
             AppBackground()
-            VStack(spacing: 24) {
-                HStack {
-                    Spacer()
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "chevron.down")
-                            .foregroundColor(Theme.textSub)
-                            .font(.system(size: 20))
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 20) {
+                            dismissButton
+                            vinylDisc
+                            trackInfo
+                            artistRow
+                            lyricsSection
+                            if showMoreByArtist {
+                                moreByArtistSection
+                            }
+                        }
+                        .padding(.vertical, 16)
                     }
-                    .buttonStyle(PlainButtonStyle())
+                    .onChange(of: currentLyricIndex) { index in
+                        guard index >= 0, index < lyricLines.count else { return }
+                        withAnimation(.easeInOut(duration: 0.4)) {
+                            proxy.scrollTo(lyricLines[index].id, anchor: .center)
+                        }
+                    }
                 }
-                .padding(.horizontal, 20)
-
-                Spacer()
-
-                vinylDisc
-                trackInfo
-                progressSection
-                controls
-                modeAndFavorite
-
-                Spacer()
+                bottomControls
             }
-            .padding(.vertical, 20)
         }
         .preferredColorScheme(.dark)
+        .onChange(of: player.currentItem?.id) { _ in
+            showMoreByArtist = false
+            moreSongs = []
+        }
     }
 
     private var vinylDisc: some View {
@@ -476,9 +662,6 @@ struct NowPlayingView: View {
                 .font(.title2)
                 .bold()
                 .foregroundColor(Theme.textMain)
-                .lineLimit(1)
-            Text(player.currentItem?.artist ?? "")
-                .foregroundColor(Theme.textSub)
                 .lineLimit(1)
             if let label = player.currentItem?.sourceLabel {
                 Text(label)
@@ -725,6 +908,7 @@ struct PlaylistRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             PlayerManager.shared.playLocalFiles(DownloadManager.shared.downloadedFiles, startingAt: file)
+            PlayerManager.shared.showDetail = true
         }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -768,6 +952,7 @@ struct SavedSongRow: View {
         .contentShape(Rectangle())
         .onTapGesture {
             PlayerManager.shared.play(song: song.toSong())
+            PlayerManager.shared.showDetail = true
         }
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
@@ -809,7 +994,7 @@ struct RecommendationsView: View {
                                         SongRow(
                                             song: song,
                                             downloadState: downloads.downloadState(for: song.id),
-                                            onPlay: { viewModel.play(song) },
+                                            onPlay: { viewModel.play(song); player.showDetail = true },
                                             onDownload: { viewModel.download(song) }
                                         )
                                     }
