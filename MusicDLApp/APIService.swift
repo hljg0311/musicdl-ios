@@ -260,7 +260,7 @@ final class APIService {
                     duration: nil,
                     audioURL: URL(string: item.url ?? ""),
                     qualityLabel: nil,
-                    lyric: nil,
+                    lyric: item.lrc,
                     keyword: keyword,
                     kuwoIndex: nil
                 )
