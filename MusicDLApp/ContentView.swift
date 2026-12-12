@@ -157,7 +157,7 @@ struct SearchView: View {
             }
             .navigationTitle("musicdl 搜歌")
         }
-        .navigationViewStyle(.stackNavigationViewStyle())
+        .navigationViewStyle(.stack)
     }
 
     private var searchBar: some View {
@@ -798,7 +798,7 @@ struct PlaylistView: View {
             }
             .navigationTitle("我的歌单")
         }
-        .navigationViewStyle(.stackNavigationViewStyle())
+        .navigationViewStyle(.stack)
         .onAppear {
             downloads.refreshDownloadedFiles()
         }
@@ -1010,7 +1010,7 @@ struct RecommendationsView: View {
             }
             .navigationTitle("猜你喜欢")
         }
-        .navigationViewStyle(.stackNavigationViewStyle())
+        .navigationViewStyle(.stack)
         .onAppear {
             if viewModel.sections.isEmpty {
                 viewModel.load()
