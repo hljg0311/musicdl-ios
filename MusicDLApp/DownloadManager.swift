@@ -251,13 +251,13 @@ final class PlayerManager: ObservableObject {
         playQueue([QueueItem.from(song: song, audioURL: url)], startingAt: 0)
     }
 
-    func playLocalFiles(_ files: [DownloadedFile], startingAt file: DownloadedFile) {
+    func playLocalFiles(_ files: [DownloadManager.DownloadedFile], startingAt file: DownloadManager.DownloadedFile) {
         let items = files.map { QueueItem.from(file: $0) }
         guard let index = items.firstIndex(where: { $0.audioURL == file.url }) else { return }
         playQueue(items, startingAt: index)
     }
 
-    func playShuffledFiles(_ files: [DownloadedFile]) {
+    func playShuffledFiles(_ files: [DownloadManager.DownloadedFile]) {
         guard !files.isEmpty else { return }
         playMode = .shuffle
         playQueue(files.map { QueueItem.from(file: $0) }.shuffled(), startingAt: 0)
@@ -267,7 +267,7 @@ final class PlayerManager: ObservableObject {
     /// added to the playlist (streamed, never downloaded). Streamed songs
     /// have their audio URLs resolved first; ones that fail to resolve
     /// are skipped.
-    func playShuffledPlaylist(files: [DownloadedFile], savedSongs: [SavedSong]) {
+    func playShuffledPlaylist(files: [DownloadManager.DownloadedFile], savedSongs: [SavedSong]) {
         var items = files.map { QueueItem.from(file: $0) }
         let songs = savedSongs.map { $0.toSong() }
         guard !songs.isEmpty else {
