@@ -101,8 +101,9 @@ struct QueueItem: Identifiable, Equatable {
     }
 }
 
-/// A favorited streamed song, persisted so it can be played again later.
-struct FavoriteSong: Codable, Identifiable, Equatable {
+/// A song saved to the playlist, persisted so it can be played again later
+/// without downloading. Covers streamed songs and their metadata.
+struct SavedSong: Codable, Identifiable, Equatable {
     let songID: String
     let sourceRaw: String
     let title: String
