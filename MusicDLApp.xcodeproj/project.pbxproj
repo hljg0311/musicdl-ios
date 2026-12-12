@@ -14,6 +14,8 @@
 		500000000000000000000005 = {isa = PBXBuildFile; fileRef = 400000000000000000000005; };
 		500000000000000000000006 = {isa = PBXBuildFile; fileRef = 400000000000000000000006; };
 		500000000000000000000007 = {isa = PBXBuildFile; fileRef = 400000000000000000000007; };
+		500000000000000000000008 = {isa = PBXBuildFile; fileRef = 400000000000000000000010; };
+		500000000000000000000009 = {isa = PBXBuildFile; fileRef = 400000000000000000000011; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +27,8 @@
 		400000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		400000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		400000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		400000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackHistory.swift; sourceTree = "<group>"; };
+		400000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommendationsViewModel.swift; sourceTree = "<group>"; };
 		400000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusicDLApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -58,6 +62,8 @@
 				400000000000000000000006,
 				400000000000000000000007,
 				400000000000000000000008,
+				400000000000000000000010,
+				400000000000000000000011,
 			);
 			path = MusicDLApp;
 			sourceTree = "<group>";
@@ -145,6 +151,8 @@
 				500000000000000000000004,
 				500000000000000000000005,
 				500000000000000000000006,
+				500000000000000000000008,
+				500000000000000000000009,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
