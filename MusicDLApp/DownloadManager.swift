@@ -221,6 +221,7 @@ final class PlayerManager: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var duration: Double = 0
+    @Published var showDetail = false
 
     var currentItem: QueueItem? {
         guard let index = currentIndex, queue.indices.contains(index) else { return nil }
