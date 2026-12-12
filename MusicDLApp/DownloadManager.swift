@@ -262,6 +262,53 @@ final class PlayerManager: ObservableObject {
         playQueue(files.map { QueueItem.from(file: $0) }.shuffled(), startingAt: 0)
     }
 
+    /// Shuffles the whole playlist: downloaded files plus songs the user
+    /// added to the playlist (streamed, never downloaded). Streamed songs
+    /// have their audio URLs resolved first; ones that fail to resolve
+    /// are skipped.
+    func playShuffledPlaylist(files: [DownloadedFile], savedSongs: [SavedSong]) {
+        var items = files.map { QueueItem.from(file: $0) }
+        let songs = savedSongs.map { $0.toSong() }
+        guard !songs.isEmpty else {
+            guard !items.isEmpty else { return }
+            playMode = .shuffle
+            playQueue(items.shuffled(), startingAt: 0)
+            return
+        }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        for song in songs {
+            group.enter()
+            resolveAudioURL(for: song) { url in
+                if let url = url {
+                    lock.lock()
+                    items.append(QueueItem.from(song: song, audioURL: url))
+                    lock.unlock()
+                }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self = self, !items.isEmpty else { return }
+            self.playMode = .shuffle
+            self.playQueue(items.shuffled(), startingAt: 0)
+        }
+    }
+
+    private func resolveAudioURL(for song: Song, completion: @escaping (URL?) -> Void) {
+        if let url = song.audioURL {
+            completion(url)
+            return
+        }
+        if song.source == .kuwo {
+            APIService.shared.fetchKuwoDetail(song: song) { resolved in
+                completion(resolved.audioURL)
+            }
+            return
+        }
+        completion(nil)
+    }
+
     func playQueue(_ items: [QueueItem], startingAt index: Int) {
         guard items.indices.contains(index) else { return }
         queue = items
