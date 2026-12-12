@@ -1,16 +1,18 @@
 import Foundation
 
-/// Persists listening habits: play counts per artist, and favorited songs.
-/// Recommendations are built from the most-played artists.
+/// Persists listening habits: play counts per artist, and the playlist.
+/// The playlist holds songs the user liked and added, so they can be played
+/// by streaming without downloading. Recommendations are built from the
+/// most-played artists.
 final class PlaybackHistory: ObservableObject {
 
     static let shared = PlaybackHistory()
 
-    @Published private(set) var favorites: [FavoriteSong] = []
+    @Published private(set) var playlist: [SavedSong] = []
 
     private let playCountsKey = "musicdl.playCounts.v1"
     private let artistCountsKey = "musicdl.artistCounts.v1"
-    private let favoritesKey = "musicdl.favorites.v1"
+    private let playlistKey = "musicdl.playlist.v1"
 
     private var playCounts: [String: Int] = [:]
     private var artistCounts: [String: Int] = [:]
@@ -25,9 +27,9 @@ final class PlaybackHistory: ObservableObject {
            let decoded = try? JSONDecoder().decode([String: Int].self, from: data) {
             artistCounts = decoded
         }
-        if let data = defaults.data(forKey: favoritesKey),
-           let decoded = try? JSONDecoder().decode([FavoriteSong].self, from: data) {
-            favorites = decoded
+        if let data = defaults.data(forKey: playlistKey),
+           let decoded = try? JSONDecoder().decode([SavedSong].self, from: data) {
+            playlist = decoded
         }
     }
 
@@ -52,20 +54,25 @@ final class PlaybackHistory: ObservableObject {
             .map { $0.key }
     }
 
-    func isFavorite(song: Song) -> Bool {
-        favorites.contains(where: { $0.songID == song.id })
+    func isInPlaylist(song: Song) -> Bool {
+        playlist.contains(where: { $0.songID == song.id })
     }
 
     @discardableResult
-    func toggleFavorite(song: Song) -> Bool {
-        if let index = favorites.firstIndex(where: { $0.songID == song.id }) {
-            favorites.remove(at: index)
+    func togglePlaylist(song: Song) -> Bool {
+        if let index = playlist.firstIndex(where: { $0.songID == song.id }) {
+            playlist.remove(at: index)
             save()
             return false
         }
-        favorites.append(FavoriteSong(song: song))
+        playlist.append(SavedSong(song: song))
         save()
         return true
+    }
+
+    func removeFromPlaylist(song: Song) {
+        playlist.removeAll(where: { $0.songID == song.id })
+        save()
     }
 
     private func save() {
@@ -76,8 +83,8 @@ final class PlaybackHistory: ObservableObject {
         if let data = try? JSONEncoder().encode(artistCounts) {
             defaults.set(data, forKey: artistCountsKey)
         }
-        if let data = try? JSONEncoder().encode(favorites) {
-            defaults.set(data, forKey: favoritesKey)
+        if let data = try? JSONEncoder().encode(playlist) {
+            defaults.set(data, forKey: playlistKey)
         }
     }
 }
